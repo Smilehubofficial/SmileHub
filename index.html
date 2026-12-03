@@ -98,7 +98,6 @@
       let currentFrameOrigin = '';
 
       function isSmileHubFrame(event) {
-        if (event.source !== APP_FRAME.contentWindow) return false;
         try {
           const origin = new URL(event.origin);
           return origin.protocol === 'https:' &&
