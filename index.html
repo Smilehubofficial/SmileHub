@@ -109,11 +109,14 @@
         }
       }
 
+      let requestingFrame = null;
+      let requestingFrameOrigin = '';
+
       function sendToApp(message) {
-        // The Apps Script iframe redirects to a Google-owned hostname. The
-        // parent authenticates the source WindowProxy and Google origin before
-        // accepting messages; postMessage uses '*' only for this known frame.
-        APP_FRAME.contentWindow.postMessage(message, '*');
+        // Reply to the exact nested Apps Script HTML frame that requested CAPTCHA,
+        // rather than the outer exec iframe.
+        if (!requestingFrame || !requestingFrameOrigin) return;
+        requestingFrame.postMessage(message, requestingFrameOrigin);
       }
 
       function loadCaptchaApi(callback) {
@@ -175,6 +178,8 @@
       window.addEventListener('message', function (event) {
         if (!isSmileHubFrame(event)) return;
         const data = event.data || {};
+        requestingFrame = event.source;
+        requestingFrameOrigin = event.origin;
         if (data.type === 'SMILEHUB_CAPTCHA_REQUEST') {
           showCaptcha();
         } else if (data.type === 'SMILEHUB_CAPTCHA_CLOSE') {
