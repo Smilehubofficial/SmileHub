@@ -15,12 +15,55 @@
       padding: 0;
       overflow: hidden;
       background: #ffffff;
+      font-family: Arial, sans-serif;
     }
     #smilehub-app {
       display: block;
       width: 100%;
       height: 100%;
       border: 0;
+    }
+    #smilehub-captcha-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 99999;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      background: rgba(12, 35, 56, .42);
+      box-sizing: border-box;
+    }
+    #smilehub-captcha-overlay.visible { display: flex; }
+    #smilehub-captcha-panel {
+      width: min(100%, 420px);
+      padding: 22px;
+      border-radius: 14px;
+      background: #fff;
+      box-shadow: 0 12px 40px rgba(0,0,0,.22);
+      box-sizing: border-box;
+    }
+    #smilehub-captcha-panel h2 {
+      margin: 0 0 8px;
+      color: #123c63;
+      font-size: 18px;
+    }
+    #smilehub-captcha-panel p {
+      margin: 0 0 16px;
+      color: #64748b;
+      font-size: 13px;
+      line-height: 1.45;
+    }
+    #smilehub-captcha-widget { min-height: 78px; }
+    #smilehub-captcha-error {
+      display: none;
+      margin-top: 10px;
+      color: #b42318;
+      font-size: 13px;
+    }
+    @media (max-width: 420px) {
+      #smilehub-captcha-panel { padding: 16px; }
+      #smilehub-captcha-widget { transform-origin: left top; }
     }
   </style>
 </head>
@@ -32,5 +75,127 @@
     allow="clipboard-read; clipboard-write"
     allowfullscreen>
   </iframe>
+
+  <div id="smilehub-captcha-overlay" role="dialog" aria-modal="true" aria-labelledby="smilehub-captcha-title">
+    <div id="smilehub-captcha-panel">
+      <h2 id="smilehub-captcha-title">Verify your sign-in</h2>
+      <p>Please complete this security check to continue to SmileHub.</p>
+      <div id="smilehub-captcha-widget"></div>
+      <div id="smilehub-captcha-error"></div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+      const SITE_KEY = "6LdLET4uAAAAAB3eTw4xu2A1wPsocRVkS7-nA2sw";
+      const APP_FRAME = document.getElementById('smilehub-app');
+      const OVERLAY = document.getElementById('smilehub-captcha-overlay');
+      const ERROR = document.getElementById('smilehub-captcha-error');
+      let widgetId = null;
+      let apiLoading = false;
+      let apiReadyCallbacks = [];
+      let currentFrameOrigin = '';
+
+      function isSmileHubFrame(event) {
+        if (event.source !== APP_FRAME.contentWindow) return false;
+        try {
+          const origin = new URL(event.origin);
+          return origin.protocol === 'https:' &&
+            (origin.hostname === 'script.google.com' ||
+             origin.hostname === 'script.googleusercontent.com' ||
+             origin.hostname.endsWith('script.googleusercontent.com'));
+        } catch (e) {
+          return false;
+        }
+      }
+
+      function sendToApp(message) {
+        // The Apps Script iframe redirects to a Google-owned hostname. The
+        // parent authenticates the source WindowProxy and Google origin before
+        // accepting messages; postMessage uses '*' only for this known frame.
+        APP_FRAME.contentWindow.postMessage(message, '*');
+      }
+
+      function loadCaptchaApi(callback) {
+        if (window.grecaptcha && typeof window.grecaptcha.render === 'function') {
+          callback();
+          return;
+        }
+        apiReadyCallbacks.push(callback);
+        if (apiLoading) return;
+        apiLoading = true;
+        window.smileHubRecaptchaReady = function () {
+          apiLoading = false;
+          const callbacks = apiReadyCallbacks.slice();
+          apiReadyCallbacks = [];
+          callbacks.forEach(function (fn) { try { fn(); } catch (e) {} });
+        };
+        const script = document.createElement('script');
+        script.src = 'https://www.google.com/recaptcha/api.js?onload=smileHubRecaptchaReady&render=explicit';
+        script.async = true;
+        script.defer = true;
+        script.onerror = function () {
+          apiLoading = false;
+          ERROR.textContent = 'Google CAPTCHA could not load. Check your connection and try again.';
+          ERROR.style.display = 'block';
+          sendToApp({ type: 'SMILEHUB_CAPTCHA_ERROR', message: ERROR.textContent });
+        };
+        document.head.appendChild(script);
+      }
+
+      function showCaptcha() {
+        OVERLAY.classList.add('visible');
+        ERROR.style.display = 'none';
+        ERROR.textContent = '';
+        loadCaptchaApi(function () {
+          const target = document.getElementById('smilehub-captcha-widget');
+          if (widgetId === null) {
+            widgetId = grecaptcha.render(target, {
+              sitekey: SITE_KEY,
+              callback: function (token) {
+                OVERLAY.classList.remove('visible');
+                sendToApp({ type: 'SMILEHUB_CAPTCHA_TOKEN', token: token });
+              },
+              'expired-callback': function () {
+                sendToApp({ type: 'SMILEHUB_CAPTCHA_RESET' });
+                ERROR.textContent = 'The CAPTCHA expired. Please complete it again.';
+                ERROR.style.display = 'block';
+              },
+              'error-callback': function () {
+                ERROR.textContent = 'CAPTCHA verification could not complete. Please try again.';
+                ERROR.style.display = 'block';
+              }
+            });
+          } else {
+            grecaptcha.reset(widgetId);
+          }
+        });
+      }
+
+      window.addEventListener('message', function (event) {
+        if (!isSmileHubFrame(event)) return;
+        const data = event.data || {};
+        if (data.type === 'SMILEHUB_CAPTCHA_REQUEST') {
+          showCaptcha();
+        } else if (data.type === 'SMILEHUB_CAPTCHA_CLOSE') {
+          OVERLAY.classList.remove('visible');
+          if (widgetId !== null && window.grecaptcha) {
+            try { grecaptcha.reset(widgetId); } catch (e) {}
+          }
+        } else if (data.type === 'SMILEHUB_CAPTCHA_RESET') {
+          if (widgetId !== null && window.grecaptcha) {
+            try { grecaptcha.reset(widgetId); } catch (e) {}
+          }
+        }
+      });
+
+      // Capture the current iframe navigation origin for diagnostics only.
+      APP_FRAME.addEventListener('load', function () {
+        try { currentFrameOrigin = new URL(APP_FRAME.contentWindow.location.href).origin; }
+        catch (e) { currentFrameOrigin = 'cross-origin'; }
+      });
+    })();
+  </script>
 </body>
 </html>
