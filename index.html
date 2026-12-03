@@ -175,12 +175,23 @@
         });
       }
 
-      window.addEventListener('message', function (event) {
-        if (!isSmileHubFrame(event)) return;
+      function handleSmileHubMessage(event) {
         const data = event.data || {};
+        if (!data.type || !String(data.type).startsWith('SMILEHUB_CAPTCHA_')) return;
+
+        // Apps Script's HTML-service frame uses a generated
+        // n-...-script.googleusercontent.com origin. Accept only HTTPS
+        // messages from that Google-hosted origin family.
+        if (!isSmileHubFrame(event)) {
+          console.warn('[SmileHub CAPTCHA] Rejected message origin:', event.origin);
+          return;
+        }
+
         requestingFrame = event.source;
         requestingFrameOrigin = event.origin;
+
         if (data.type === 'SMILEHUB_CAPTCHA_REQUEST') {
+          console.info('[SmileHub CAPTCHA] Request received; opening parent-page challenge.');
           showCaptcha();
         } else if (data.type === 'SMILEHUB_CAPTCHA_CLOSE') {
           OVERLAY.classList.remove('visible');
@@ -192,7 +203,11 @@
             try { grecaptcha.reset(widgetId); } catch (e) {}
           }
         }
-      });
+      }
+
+      // Capture-phase listener ensures this bridge receives the nested
+      // Apps Script message even if another page listener stops bubbling.
+      window.addEventListener('message', handleSmileHubMessage, true);
 
       // Capture the current iframe navigation origin for diagnostics only.
       APP_FRAME.addEventListener('load', function () {
