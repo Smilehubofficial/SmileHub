@@ -93,8 +93,6 @@
       const OVERLAY = document.getElementById('smilehub-captcha-overlay');
       const ERROR = document.getElementById('smilehub-captcha-error');
       let widgetId = null;
-      let activeSiteKey = SITE_KEY;
-      let renderedSiteKey = '';
       let apiLoading = false;
       let apiReadyCallbacks = [];
       let currentFrameOrigin = '';
@@ -154,14 +152,9 @@
         ERROR.textContent = '';
         loadCaptchaApi(function () {
           const target = document.getElementById('smilehub-captcha-widget');
-          if (widgetId !== null && renderedSiteKey !== activeSiteKey) {
-            try { if (window.grecaptcha) grecaptcha.reset(widgetId); } catch (e) {}
-            target.innerHTML = '';
-            widgetId = null;
-          }
           if (widgetId === null) {
             widgetId = grecaptcha.render(target, {
-              sitekey: activeSiteKey,
+              sitekey: SITE_KEY,
               callback: function (token) {
                 OVERLAY.classList.remove('visible');
                 sendToApp({ type: 'SMILEHUB_CAPTCHA_TOKEN', token: token });
@@ -176,7 +169,6 @@
                 ERROR.style.display = 'block';
               }
             });
-            renderedSiteKey = activeSiteKey;
           } else {
             grecaptcha.reset(widgetId);
           }
@@ -199,7 +191,6 @@
         requestingFrameOrigin = event.origin;
 
         if (data.type === 'SMILEHUB_CAPTCHA_REQUEST') {
-          if (typeof data.siteKey === 'string' && data.siteKey.trim()) activeSiteKey = data.siteKey.trim();
           console.info('[SmileHub CAPTCHA] Request received; opening parent-page challenge.');
           showCaptcha();
         } else if (data.type === 'SMILEHUB_CAPTCHA_CLOSE') {
